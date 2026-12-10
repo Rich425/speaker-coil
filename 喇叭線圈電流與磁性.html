@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>喇叭線圈：電流與磁性動態示意圖</title>
+<style>
+  body{margin:0;font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif;background:#f4f1ea;color:#222;display:flex;height:100vh;overflow:hidden}
+  #stage{flex:1;position:relative;min-width:0}
+  canvas{width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+  #legend{position:absolute;left:12px;top:10px;background:rgba(255,255,255,.85);border-radius:8px;padding:6px 10px;font-size:13px;line-height:1.7}
+  #legend i{display:inline-block;width:22px;height:4px;vertical-align:middle;margin-right:6px;border-radius:2px}
+  #hint{position:absolute;left:12px;bottom:10px;font-size:13px;color:#666;background:rgba(255,255,255,.7);padding:2px 8px;border-radius:6px}
+  #views{position:absolute;right:12px;top:10px;display:flex;gap:6px}
+  #panel{width:370px;overflow-y:auto;background:#fff;border-left:1px solid #ddd;padding:12px 16px;box-sizing:border-box;font-size:14px;line-height:1.65}
+  h2{font-size:18px;margin:4px 0 8px} h3{font-size:15px;margin:14px 0 4px;border-left:4px solid #7c3aed;padding-left:6px}
+  button{font:inherit;font-size:13px;padding:4px 10px;border:1px solid #bbb;border-radius:6px;background:#fafafa;cursor:pointer}
+  button:hover{background:#eee} button.on{background:#7c3aed;color:#fff;border-color:#7c3aed}
+  .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+  label{font-size:13px;margin-right:8px;white-space:nowrap}
+  #status{background:#f7f5ff;border:1px solid #e0d8ff;border-radius:8px;padding:8px 10px;margin-top:8px}
+  #meter{position:relative;height:12px;background:#eee;border-radius:6px;margin:4px 0 6px;overflow:hidden}
+  #meter div{position:absolute;top:0;bottom:0;background:#f59e0b}
+  #meter span{position:absolute;left:50%;top:0;bottom:0;width:1px;background:#555}
+  .N{color:#d33;font-weight:bold}.S{color:#2a5bd7;font-weight:bold}
+  .wrong{background:#fff1f1;border:1px solid #f3c2c2;border-radius:8px;padding:8px 10px;margin-top:8px}
+  ol{padding-left:20px;margin:4px 0} li{margin-bottom:4px}
+  .note{font-size:12px;color:#777}
+  /* 手機／直向螢幕：畫面在上、控制面板在下 */
+  @media (max-width:820px), (orientation:portrait){
+    body{flex-direction:column;height:100dvh}
+    #stage{flex:none;height:56dvh}
+    #panel{width:100%;flex:1;border-left:none;border-top:1px solid #ddd;padding:10px 12px;font-size:15px}
+    #legend{font-size:11px;padding:4px 8px;line-height:1.5;top:6px;left:6px}
+    #legend i{width:16px}
+    #views{top:auto;bottom:6px;right:6px;left:6px;justify-content:flex-end;flex-wrap:wrap}
+    #views button{padding:6px 8px;font-size:12px;background:rgba(255,255,255,.9)}
+    #hint{display:none}
+    button{font-size:15px;padding:8px 12px}
+    label{font-size:15px;margin:4px 10px 4px 0}
+    input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+    input[type=range]{width:160px}
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv"></canvas>
+  <div id="legend">
+    <div><i style="background:#eab308"></i>電流方向（移動的黃色箭頭）</div>
+    <div><i style="background:#0d9488"></i>固定磁鐵的磁力線</div>
+    <div><i style="background:#7c3aed"></i>線圈（電磁鐵）的磁力線</div>
+    <div><i style="background:#f97316"></i>線圈受到的磁力</div>
+  </div>
+  <div id="views">
+    <button data-v="orig">原圖視角</button>
+    <button data-v="front">正前方</button>
+    <button data-v="right">從右端看</button>
+    <button data-v="top">俯視</button>
+  </div>
+  <div id="hint">拖曳滑鼠可旋轉視角，滾輪縮放</div>
+</div>
+
+<div id="panel">
+  <h2>喇叭線圈：電流與磁性</h2>
+  <div class="row">
+    <button id="play" class="on">⏸ 暫停</button>
+    <button id="mDC" class="on">直流電</button>
+    <button id="mAC">交流電</button>
+    <button id="flip">⇄ 電流反向</button>
+  </div>
+  <div class="row" id="freqRow" style="display:none">
+    <label>振動快慢（放慢版）<input id="freq" type="range" min="0.1" max="2" step="0.05" value="0.5"></label>
+    <button id="snd">🔇 聲音關</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="cCur" checked>電流</label>
+    <label><input type="checkbox" id="cCoilB" checked>線圈磁力線</label>
+    <label><input type="checkbox" id="cMagB" checked>磁鐵磁力線</label>
+    <label><input type="checkbox" id="cStu" checked>學生錯誤標示</label>
+    <label><input type="checkbox" id="cLbl" checked>文字標籤</label>
+  </div>
+
+  <div id="status">
+    <div>電流強度與方向 <span class="note">（右半＝題目方向）</span></div>
+    <div id="meter"><span></span><div id="mbar"></div></div>
+    <div id="sCur"></div>
+    <div id="sPole"></div>
+    <div id="sForce"></div>
+  </div>
+
+  <h3>右手定則</h3>
+  <svg viewBox="0 0 340 170" width="100%">
+    <defs>
+      <marker id="ah" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#7c3aed"/></marker>
+      <marker id="ahc" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#d97706"/></marker>
+    </defs>
+    <line x1="30" y1="75" x2="215" y2="75" stroke="#7c3aed" stroke-width="3" marker-end="url(#ah)"/>
+    <g fill="none" stroke="#b45309" stroke-width="2.5">
+      <path d="M60,35 A12 40 0 0 0 60,115" stroke-dasharray="4 3" opacity=".5"/>
+      <path d="M90,35 A12 40 0 0 0 90,115" stroke-dasharray="4 3" opacity=".5"/>
+      <path d="M120,35 A12 40 0 0 0 120,115" stroke-dasharray="4 3" opacity=".5"/>
+      <path d="M150,35 A12 40 0 0 0 150,115" stroke-dasharray="4 3" opacity=".5"/>
+      <path d="M60,35 A12 40 0 0 1 60,115"/><path d="M90,35 A12 40 0 0 1 90,115"/>
+      <path d="M120,35 A12 40 0 0 1 120,115"/><path d="M150,35 A12 40 0 0 1 150,115"/>
+    </g>
+    <g fill="#d97706">
+      <path d="M66,70 l6,0 l-3,8 z"/><path d="M96,70 l6,0 l-3,8 z"/><path d="M126,70 l6,0 l-3,8 z"/><path d="M156,70 l6,0 l-3,8 z"/>
+    </g>
+    <text x="14" y="80" class="S" fill="#2a5bd7" font-size="18" font-weight="bold">S</text>
+    <text x="222" y="81" fill="#d33" font-size="18" font-weight="bold">N</text>
+    <text x="40" y="140" font-size="12" fill="#444">正面電流由上往下（由後往前繞）</text>
+    <text x="40" y="157" font-size="12" fill="#444">四指順電流彎曲 → 拇指指向右 ＝ N 極</text>
+    <circle cx="290" cy="70" r="28" fill="none" stroke="#b45309" stroke-width="2.5"/>
+    <path d="M318,70 A28 28 0 1 0 296,97" fill="none" stroke="#d97706" stroke-width="3" marker-end="url(#ahc)"/>
+    <text x="283" y="77" fill="#d33" font-size="20" font-weight="bold">N</text>
+    <text x="252" y="118" font-size="12" fill="#444">從右端看：逆時針</text>
+    <text x="262" y="134" font-size="12" fill="#444">→ 右端為 N 極</text>
+  </svg>
+
+  <h3>說明</h3>
+  <ol>
+    <li><b>電流路徑：</b>電流從右端導線往上流入線圈，從後方繞過頂端到前方（正面由上往下），一圈一圈往左繞，最後從左端導線往下流出。</li>
+    <li><b>右手定則：</b>右手四指順著電流方向彎曲，拇指指向右邊，所以線圈<span class="N">右端是 N 極</span>、<span class="S">左端是 S 極</span>。</li>
+    <li><b>交互作用：</b>線圈左端（S）正對固定磁鐵的 N 極，異極相吸，所以線圈帶著薄紙筒<b>往左</b>移動。</li>
+    <li><b>交流電：</b>電流方向不斷改變，線圈的磁極跟著不斷對調，「相吸、相斥」輪流發生，紙筒就前後振動，推動空氣發出聲音。</li>
+  </ol>
+  <div class="wrong">
+    <b>❌ 學生標示「左 N、右 S」是錯的</b><br>
+    依題目的電流方向用右手定則判斷，應為<b>左 S、右 N</b>。如果照學生的標示（左端是 N），線圈會和磁鐵的 N 極同極相斥、往右移動，跟實際情形相反。
+  </div>
+  <p class="note">註：實際喇叭每秒振動數十到數千次，畫面已大幅放慢以便觀察；「聲音」按鈕只是示意用的音調。</p>
+</div>
+
+<script>
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+let W=0,H=0;
+function resize(){const d=window.devicePixelRatio||1,r=cv.getBoundingClientRect();W=r.width;H=r.height;cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0);}
+window.addEventListener('resize',resize);resize();
+
+// ---------- 相機 ----------
+const cam={yaw:-0.5,pitch:0.28,zoom:1};
+const VIEWS={orig:[-0.5,0.28],front:[0,0],right:[-Math.PI/2,0.05],top:[0,1.45]};
+let tgtView=null;
+const DIST=24,CX=0.4,CY=0.45;
+let cyw,syw,cpt,spt,FOC,camPos;
+function setupCam(){
+  cyw=Math.cos(cam.yaw);syw=Math.sin(cam.yaw);cpt=Math.cos(cam.pitch);spt=Math.sin(cam.pitch);
+  FOC=Math.min(W*1.45,H*2.1)*cam.zoom;
+  camPos=[-DIST*cpt*syw+CX,DIST*spt-CY,DIST*cpt*cyw];
+}
+function P(p){
+  const x=p[0]-CX,y=p[1]+CY,z=p[2];
+  const x1=x*cyw+z*syw,z1=-x*syw+z*cyw;
+  const y2=y*cpt-z1*spt,z2=y*spt+z1*cpt;
+  const dd=Math.max(1,DIST-z2),f=FOC/dd;
+  return {x:W/2+x1*f,y:H/2-y2*f,z:dd,s:DIST/dd};
+}
+
+// ---------- 繪圖基本元件 ----------
+let prims=[];
+const LIGHT=(()=>{const v=[0.4,0.8,0.6],l=Math.hypot(...v);return v.map(a=>a/l)})();
+function shade(hex,k){const n=parseInt(hex.slice(1),16);const r=Math.min(255,((n>>16)&255)*k|0),g=Math.min(255,((n>>8)&255)*k|0),b=Math.min(255,(n&255)*k|0);return `rgb(${r},${g},${b})`;}
+function addLine(a,b,c,w,al=1){const pa=P(a),pb=P(b);prims.push({t:0,z:(pa.z+pb.z)/2,a:pa,b:pb,c,w:w*(pa.s+pb.s)/2,al});}
+function addPoly(pts,fill,al,stroke,zb=0){const ps=pts.map(P);let z=0;ps.forEach(p=>z+=p.z);prims.push({t:1,z:z/ps.length+zb,ps,fill,al,stroke});}
+function addArrow(p,dir,c,size,al=1){const a=P(p),b=P([p[0]+dir[0]*0.05,p[1]+dir[1]*0.05,p[2]+dir[2]*0.05]);prims.push({t:2,z:a.z-0.02,x:a.x,y:a.y,ang:Math.atan2(b.y-a.y,b.x-a.x),size:size*a.s,c,al});}
+function addText(p,txt,c,size,zb=-0.02){const a=P(p);prims.push({t:3,z:a.z+zb,x:a.x,y:a.y,txt,c,size:size*a.s});}
+const add3=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+
+function drawPrims(){
+  prims.sort((a,b)=>b.z-a.z);
+  ctx.lineCap='round';ctx.lineJoin='round';
+  for(const p of prims){
+    ctx.globalAlpha=p.al??1;
+    if(p.t===0){ctx.strokeStyle=p.c;ctx.lineWidth=p.w;ctx.beginPath();ctx.moveTo(p.a.x,p.a.y);ctx.lineTo(p.b.x,p.b.y);ctx.stroke();}
+    else if(p.t===1){ctx.beginPath();p.ps.forEach((q,i)=>i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.closePath();
+      if(p.fill){ctx.fillStyle=p.fill;ctx.fill();} if(p.stroke){ctx.globalAlpha=Math.min(1,(p.al??1)*1.5);ctx.strokeStyle=p.stroke;ctx.lineWidth=1;ctx.stroke();}}
+    else if(p.t===2){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.ang);ctx.fillStyle=p.c;ctx.strokeStyle='rgba(0,0,0,.55)';ctx.lineWidth=1;
+      const s=p.size;ctx.beginPath();ctx.moveTo(s,0);ctx.lineTo(-s*.8,s*.62);ctx.lineTo(-s*.4,0);ctx.lineTo(-s*.8,-s*.62);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();}
+    else if(p.t===3){ctx.font=`bold ${p.size}px sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=p.c;ctx.fillText(p.txt,p.x,p.y);}
+  }
+  ctx.globalAlpha=1;
+}
+
+// ---------- 幾何 ----------
+function polyline(pts){const cum=[0];for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];cum.push(cum[i-1]+Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]));}return {pts,cum,total:cum[cum.length-1]};}
+function sampleAt(pl,s){
+  s=((s%pl.total)+pl.total)%pl.total;let lo=0,hi=pl.cum.length-1;
+  while(hi-lo>1){const m=(lo+hi)>>1;if(pl.cum[m]<=s)lo=m;else hi=m;}
+  const a=pl.pts[lo],b=pl.pts[hi],L=pl.cum[hi]-pl.cum[lo]||1,u=(s-pl.cum[lo])/L;
+  const d=[(b[0]-a[0])/L,(b[1]-a[1])/L,(b[2]-a[2])/L];
+  return {p:[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u],d};
+}
+
+// 磁鐵：S 在左、N 在右
+const MAG={x0:-5.1,xm:-3.6,x1:-2.1,h:0.7};
+// 線圈（以線圈中心為原點的局部座標）
+const XL=-1.5,XR=1.5,RB=1.0,RW=1.08,NT=5,SEG=44;
+
+// 導線路徑，依「電流流動順序」排列（題目方向）：
+// 右端導線往上 → 線圈底部 → 後方 → 頂端 → 前方（正面由上往下）→ … 往左繞 → 左端導線往下
+const wire=(()=>{
+  const pts=[],xa=XR-0.12,xb=XL+0.12;
+  for(let y=-4.3;y<-RW;y+=0.25)pts.push([xa,y,0]);
+  const n=NT*SEG;
+  for(let i=0;i<=n;i++){const ph=Math.PI+2*Math.PI*i/SEG,x=xa-(xa-xb)*i/n;pts.push([x,RW*Math.cos(ph),RW*Math.sin(ph)]);}
+  for(let y=-RW-0.25;y>=-4.3;y-=0.25)pts.push([xb,y,0]);
+  return polyline(pts);
+})();
+
+// 磁力線：繞 x 軸的封閉迴圈，t 增加時內部由左往右（S→N），外部由右往左（N→S）
+function fieldLoop(A,r,B,b,al,n=110){const pts=[];for(let i=0;i<=n;i++){const t=2*Math.PI*i/n,st=Math.sin(t);const rho=st>=0?r+B*st:r+b*st;pts.push([A*Math.cos(t),rho*Math.cos(al),rho*Math.sin(al)]);}return polyline(pts);}
+const coilLines=[],magLines=[];
+for(let k=0;k<4;k++){const al=k*Math.PI/2;
+  coilLines.push(fieldLoop(1.5+0.45+0.3*1.8,0.5,1.8,0.1,al));
+  magLines.push(fieldLoop(1.5+0.25+0.3*1.4,0.35,1.4,0.1,al));
+}
+
+// ---------- 狀態 ----------
+const S={playing:true,mode:'dc',dir:1,freq:0.5,cur:true,coilB:true,magB:true,stu:true,lbl:true,sound:false};
+let I=0,disp=0,t=0,curPh=0,coilPh=0,magPh=0,last=performance.now();
+
+function box(x0,x1,y0,y1,z0,z1,col,skipX0,skipX1,letter){
+  const F=[
+    [[[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]],[0,0,1]],
+    [[[x0,y0,z0],[x0,y1,z0],[x1,y1,z0],[x1,y0,z0]],[0,0,-1]],
+    [[[x0,y1,z0],[x0,y1,z1],[x1,y1,z1],[x1,y1,z0]],[0,1,0]],
+    [[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]],[0,-1,0]],
+    [[[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[x1,y0,z1]],[1,0,0]],
+    [[[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]],[-1,0,0]]];
+  F.forEach(([q,n],i)=>{
+    if((i===5&&skipX0)||(i===4&&skipX1))return;
+    let c=[0,0,0];q.forEach(v=>{c[0]+=v[0]/4;c[1]+=v[1]/4;c[2]+=v[2]/4;});
+    const v=[camPos[0]-c[0],camPos[1]-c[1],camPos[2]-c[2]];
+    if(n[0]*v[0]+n[1]*v[1]+n[2]*v[2]<=0)return;
+    const k=0.6+0.5*Math.max(0,n[0]*LIGHT[0]+n[1]*LIGHT[1]+n[2]*LIGHT[2]);
+    addPoly(q,shade(col,k),1,'#222');
+    if(i<2)addText(add3(c,[n[0]*0.02,n[1]*0.02,n[2]*0.02]),letter,'#fff',30,-0.05);
+  });
+}
+
+function build(){
+  prims=[];
+  const h=MAG.h;
+  box(MAG.x0,MAG.xm,-h,h,-h,h,'#3b6fd8',false,true,'S');
+  box(MAG.xm,MAG.x1,-h,h,-h,h,'#d94040',true,false,'N');
+
+  const off=[disp,0,0],aI=Math.abs(I),sg=I>=0?1:-1;
+  // 線圈骨架（半透明）
+  const NS=28;
+  for(let i=0;i<NS;i++){const a0=2*Math.PI*i/NS,a1=2*Math.PI*(i+1)/NS;
+    addPoly([[XL+disp,RB*Math.cos(a0),RB*Math.sin(a0)],[XR+disp,RB*Math.cos(a0),RB*Math.sin(a0)],[XR+disp,RB*Math.cos(a1),RB*Math.sin(a1)],[XL+disp,RB*Math.cos(a1),RB*Math.sin(a1)]],'#e9dfc4',0.4,null);
+    for(const x of [XL,XR])addLine([x+disp,RB*1.12*Math.cos(a0),RB*1.12*Math.sin(a0)],[x+disp,RB*1.12*Math.cos(a1),RB*1.12*Math.sin(a1)],'#8a7a55',2,0.9);
+  }
+  // 導線
+  const glow=0.85+0.35*aI;
+  for(let i=1;i<wire.pts.length;i++)addLine(add3(wire.pts[i-1],off),add3(wire.pts[i],off),shade('#c06a2b',glow),2.6,1);
+  // 薄紙筒
+  const CS=36,cx0=XR+disp,cx1=XR+4.2+disp,r0=RB,r1=2.9;
+  for(let i=0;i<CS;i++){const a0=2*Math.PI*i/CS,a1=2*Math.PI*(i+1)/CS;
+    addPoly([[cx0,r0*Math.cos(a0),r0*Math.sin(a0)],[cx1,r1*Math.cos(a0),r1*Math.sin(a0)],[cx1,r1*Math.cos(a1),r1*Math.sin(a1)],[cx0,r0*Math.cos(a1),r0*Math.sin(a1)]],'#f3ead2',0.3,null);
+    addLine([cx1,r1*Math.cos(a0),r1*Math.sin(a0)],[cx1,r1*Math.cos(a1),r1*Math.sin(a1)],'#555',2,0.9);
+    if(i%6===0)addLine([cx0,r0*Math.cos(a0),r0*Math.sin(a0)],[cx1,r1*Math.cos(a0),r1*Math.sin(a0)],'#888',1.2,0.6);
+  }
+  // 磁鐵磁力線
+  if(S.magB){const mo=[(MAG.x0+MAG.x1)/2,0,0];
+    for(const L of magLines){
+      for(let i=1;i<L.pts.length;i++)addLine(add3(L.pts[i-1],mo),add3(L.pts[i],mo),'#0d9488',1.6,0.55);
+      for(let k=0;k<2;k++){const q=sampleAt(L,magPh+k*L.total/2);addArrow(add3(q.p,mo),q.d,'#14b8a6',7,0.95);}
+    }
+  }
+  // 線圈磁力線（強度、方向隨電流改變）
+  if(S.coilB&&aI>0.03){const al=Math.min(1,aI*1.3);
+    for(const L of coilLines){
+      for(let i=1;i<L.pts.length;i++)addLine(add3(L.pts[i-1],off),add3(L.pts[i],off),'#7c3aed',1.8,0.65*al);
+      for(let k=0;k<2;k++){const q=sampleAt(L,coilPh+k*L.total/2);addArrow(add3(q.p,off),[q.d[0]*sg,q.d[1]*sg,q.d[2]*sg],'#8b5cf6',8,al);}
+    }
+  }
+  // 電流
+  if(S.cur){const n=20,sp=wire.total/n;
+    for(let k=0;k<n;k++){const q=sampleAt(wire,curPh+k*sp);
+      // 線圈背面（離你較遠的那半圈）不畫電流箭頭，避免畫面雜亂
+      if(q.p[1]>-RW-0.02){const wp=add3(q.p,off);if(P(wp).z>P([wp[0],0,0]).z)continue;}
+      if(aI<0.05){const a=P(add3(q.p,off));prims.push({t:2,z:a.z-0.03,x:a.x,y:a.y,ang:0,size:2.5*a.s,c:'#eab308',al:1});}
+      else addArrow(add3(q.p,off),[q.d[0]*sg,q.d[1]*sg,q.d[2]*sg],'#facc15',7+5*aI,1);
+    }
+  }
+  // 磁力
+  if(aI>0.05){const y=-2.5,a=[disp+0.75*I,y,0],b=[disp-0.75*I,y,0];
+    addLine(a,b,'#f97316',6,0.95);addArrow(b,[-sg,0,0],'#f97316',14,1);
+  }
+}
+
+// ---------- 疊加文字 ----------
+function tag(p3,txt,{c='#222',size=15,bg=null,strike=false}={}){
+  const a=P(p3);ctx.font=`bold ${size}px "Microsoft JhengHei",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
+  if(bg){const w=Math.max(size+8,ctx.measureText(txt).width+12);ctx.fillStyle=bg;ctx.beginPath();ctx.roundRect(a.x-w/2,a.y-size*0.75,w,size*1.5,size*0.75);ctx.fill();ctx.fillStyle='#fff';ctx.fillText(txt,a.x,a.y+1);}
+  else{ctx.lineWidth=4;ctx.strokeStyle='rgba(255,255,255,.9)';ctx.strokeText(txt,a.x,a.y);ctx.fillStyle=c;ctx.fillText(txt,a.x,a.y);}
+  if(strike){ctx.strokeStyle='#e11d48';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(a.x-size*0.7,a.y-size*0.7);ctx.lineTo(a.x+size*0.7,a.y+size*0.7);ctx.moveTo(a.x+size*0.7,a.y-size*0.7);ctx.lineTo(a.x-size*0.7,a.y+size*0.7);ctx.stroke();}
+}
+function overlay(){
+  const aI=Math.abs(I);
+  if(S.lbl){
+    tag([(MAG.x0+MAG.x1)/2,1.45,0],'固定磁鐵');
+    tag([disp,-1.65,0],'可動線圈');
+    tag([XR+3.2+disp,3.35,0],'薄紙筒');
+    tag([-6.0,0,0],'左',{size:20});tag([XR+5.0+disp,0,0],'右',{size:20});
+    if(S.cur&&aI>0.05){const inR=I>0;
+      tag([XR-0.12+disp,-4.65,0],inR?'電流流入 ↑':'電流流出 ↓',{c:'#a16207',size:13});
+      tag([XL+0.12+disp,-4.65,0],inR?'電流流出 ↓':'電流流入 ↑',{c:'#a16207',size:13});}
+    if(aI>0.05)tag([disp,-2.95,0],I>0?'受力向左（相吸）':'受力向右（相斥）',{c:'#c2410c',size:13});
+  }
+  // 正確的線圈極性
+  if(aI>0.05){const l=I>0?'S':'N',r=I>0?'N':'S',col=x=>x==='N'?'#d33':'#2a5bd7';
+    tag([XL+0.25+disp,1.65,0],l,{bg:col(l),size:18});tag([XR-0.25+disp,1.65,0],r,{bg:col(r),size:18});
+    if(S.lbl)tag([disp,1.65,0],'正確 ✓',{c:'#15803d',size:13});
+  }else tag([disp,1.65,0],'電流≈0，線圈幾乎沒有磁性',{c:'#666',size:12});
+  // 學生的錯誤標示
+  if(S.stu){tag([XL+0.25+disp,2.55,0],'N',{bg:'#9ca3af',size:18,strike:true});tag([XR-0.25+disp,2.55,0],'S',{bg:'#9ca3af',size:18,strike:true});
+    tag([disp,2.55,0],'學生標示 ✗',{c:'#e11d48',size:13});}
+}
+
+// ---------- 介面 ----------
+const $=id=>document.getElementById(id);
+function setMode(m){S.mode=m;$('mDC').classList.toggle('on',m==='dc');$('mAC').classList.toggle('on',m==='ac');$('flip').style.display=m==='dc'?'':'none';$('freqRow').style.display=m==='ac'?'flex':'none';if(m==='ac')t=0;}
+$('play').onclick=()=>{S.playing=!S.playing;$('play').textContent=S.playing?'⏸ 暫停':'▶ 播放';$('play').classList.toggle('on',S.playing);};
+$('mDC').onclick=()=>setMode('dc');$('mAC').onclick=()=>setMode('ac');
+$('flip').onclick=()=>{S.dir*=-1;};
+$('freq').oninput=e=>S.freq=+e.target.value;
+[['cCur','cur'],['cCoilB','coilB'],['cMagB','magB'],['cStu','stu'],['cLbl','lbl']].forEach(([id,k])=>$(id).onchange=e=>S[k]=e.target.checked);
+document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>tgtView=VIEWS[b.dataset.v]);
+
+let actx=null,gain=null,gainT=-1;
+$('snd').onclick=()=>{S.sound=!S.sound;$('snd').textContent=S.sound?'🔊 聲音開':'🔇 聲音關';
+  if(S.sound&&!actx){actx=new AudioContext();const o=actx.createOscillator();gain=actx.createGain();o.type='triangle';o.frequency.value=220;gain.gain.value=0;o.connect(gain).connect(actx.destination);o.start();}
+  if(actx&&actx.state==='suspended')actx.resume();};
+
+// 單指／滑鼠拖曳旋轉，雙指縮放
+const ptrs=new Map();let drag=null,pinch=0;
+const pdist=()=>{const [a,b]=[...ptrs.values()];return Math.hypot(a.x-b.x,a.y-b.y);};
+cv.addEventListener('pointerdown',e=>{ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});tgtView=null;cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';
+  if(ptrs.size===2){pinch=pdist();drag=null;}else if(ptrs.size===1)drag={x:e.clientX,y:e.clientY};});
+cv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===2){const d=pdist();if(pinch>0)cam.zoom=Math.max(0.5,Math.min(2.5,cam.zoom*d/pinch));pinch=d;return;}
+  if(!drag)return;cam.yaw-=(e.clientX-drag.x)*0.008;cam.pitch=Math.max(-1.5,Math.min(1.5,cam.pitch+(e.clientY-drag.y)*0.008));drag={x:e.clientX,y:e.clientY};});
+const pend=e=>{ptrs.delete(e.pointerId);pinch=0;drag=null;cv.style.cursor='grab';};
+cv.addEventListener('pointerup',pend);cv.addEventListener('pointercancel',pend);
+cv.addEventListener('wheel',e=>{e.preventDefault();cam.zoom=Math.max(0.5,Math.min(2.5,cam.zoom*Math.exp(-e.deltaY*0.001)));},{passive:false});
+
+function updatePanel(){
+  const aI=Math.abs(I),bar=$('mbar');
+  if(I>=0){bar.style.left='50%';bar.style.width=(I*50)+'%';}else{bar.style.left=(50+I*50)+'%';bar.style.width=(-I*50)+'%';}
+  if(aI<0.05){$('sCur').innerHTML='電流：約為 0（正在換方向）';$('sPole').innerHTML='線圈極性：幾乎沒有磁性';$('sForce').innerHTML='受力：約為 0';return;}
+  $('sCur').innerHTML=I>0?'電流：<b>題目方向</b>（右端流入，由後往前繞，左端流出）':'電流：<b>反向</b>（左端流入，右端流出）';
+  $('sPole').innerHTML=I>0?'線圈極性：左端 <span class="S">S</span>｜右端 <span class="N">N</span>':'線圈極性：左端 <span class="N">N</span>｜右端 <span class="S">S</span>';
+  $('sForce').innerHTML=I>0?'左端 S 對磁鐵 N → <b>異極相吸</b> → 線圈、紙筒<b>向左</b>':'左端 N 對磁鐵 N → <b>同極相斥</b> → 線圈、紙筒<b>向右</b>';
+}
+
+let pf=0;
+function frame(now){
+  const dt=Math.min(0.05,(now-last)/1000);last=now;
+  if(tgtView){cam.yaw+=(tgtView[0]-cam.yaw)*0.12;cam.pitch+=(tgtView[1]-cam.pitch)*0.12;if(Math.abs(tgtView[0]-cam.yaw)+Math.abs(tgtView[1]-cam.pitch)<0.002)tgtView=null;}
+  if(S.playing){
+    t+=dt;
+    if(S.mode==='dc')I+=(S.dir-I)*Math.min(1,dt*3);
+    else I=Math.sin(2*Math.PI*S.freq*t);
+    curPh+=I*dt*2.6;coilPh+=I*dt*1.6;magPh+=dt*0.7;
+  }
+  disp+=(-0.38*I-disp)*Math.min(1,dt*12);
+  if(gain){const g=(S.sound&&S.playing&&S.mode==='ac')?0.06:0;if(g!==gainT){gain.gain.setTargetAtTime(g,actx.currentTime,0.05);gainT=g;}}
+  ctx.clearRect(0,0,W,H);
+  setupCam();build();drawPrims();overlay();
+  if(++pf%6===0)updatePanel();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
